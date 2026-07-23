@@ -68,7 +68,7 @@ class SchemaFaker
 
         return match ($type) {
             'object'  => $this->fakeObject($schema, $onlyRequired),
-            'array'   => $this->fakeArray($schema, $onlyRequired),
+            'array'   => $this->fakeArray($schema, $onlyRequired, $fieldName),
             'string'  => $this->fakeString($schema, $fieldName),
             'integer',
             'number'  => $this->fakeNumber($schema, $type),
@@ -108,7 +108,7 @@ class SchemaFaker
         return $result;
     }
 
-    private function fakeArray(array $schema, bool $onlyRequired): array
+    private function fakeArray(array $schema, bool $onlyRequired, ?string $fieldName = null): array
     {
         $itemSchema = $schema['items'] ?? ['type' => 'string'];
         $minItems   = $schema['minItems'] ?? 1;
@@ -116,7 +116,7 @@ class SchemaFaker
         $count      = $this->faker->numberBetween($minItems, $maxItems);
 
         return array_map(
-            fn () => $this->fake($itemSchema, $onlyRequired),
+            fn () => $this->fake($itemSchema, $onlyRequired, $fieldName),
             array_fill(0, $count, null),
         );
     }
@@ -220,19 +220,72 @@ class SchemaFaker
 
     /**
      * Only fires when the schema 'format' is absent or unrecognised.
-     * Matches against lowercased field name fragments.
+     *
+     * Matching strategy (in priority order per token set):
+     *   1. Concatenated tokens equal the fragment — handles camelCase compound
+     *      words: "firstName" → tokens ["first","name"] → concat "firstname" matches.
+     *   2. Any individual token equals the fragment — "user_email" → "email" matches.
+     *   3. Any individual token starts with the fragment — handles plurals:
+     *      "photoUrls" → tokens ["photo","urls"] → "urls" starts with "url".
+     *
+     * Tokenisation splits on _, -, space and camelCase/PascalCase boundaries,
+     * then lowercases each part.  This avoids mid-word false positives that
+     * the old str_contains(lower_name, fragment) approach produced.
      */
     private function fakeByFieldName(string $name): ?string
     {
-        $lower = strtolower($name);
+        $tokens = $this->tokenize($name);
+        $concat = implode('', $tokens);
 
         foreach ($this->heuristics as $fragment => $closure) {
-            if (str_contains($lower, $fragment)) {
+            if ($concat === $fragment) {
                 return $closure();
+            }
+
+            foreach ($tokens as $token) {
+                if ($token === $fragment || str_starts_with($token, $fragment)) {
+                    return $closure();
+                }
             }
         }
 
         return null;
+    }
+
+    /**
+     * Splits a field name into lowercase word tokens.
+     *
+     * "photoUrls"      → ["photo", "urls"]
+     * "first_name"     → ["first", "name"]
+     * "X-Request-ID"   → ["x", "request", "id"]
+     * "firstName"      → ["first", "name"]
+     * "HTTPSUrl"       → ["https", "url"]   (consecutive caps treated as one word)
+     */
+    private function tokenize(string $name): array
+    {
+        // Split on explicit separators
+        $parts = preg_split('/[_\-\s]+/', $name, -1, PREG_SPLIT_NO_EMPTY);
+
+        $tokens = [];
+        foreach ($parts as $part) {
+            // Split camelCase / PascalCase: lowercase→uppercase boundary
+            // Also handles runs of uppercase (acronyms): "HTTPSUrl" → ["HTTPS","Url"]
+            $words = preg_split(
+                '/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/',
+                $part,
+                -1,
+                PREG_SPLIT_NO_EMPTY,
+            );
+
+            foreach ($words as $word) {
+                $lower = strtolower($word);
+                if ($lower !== '') {
+                    $tokens[] = $lower;
+                }
+            }
+        }
+
+        return $tokens;
     }
 
     /**
