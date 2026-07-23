@@ -22,5 +22,14 @@ abstract class TestCase extends OrchestraTestCase
             'headers'       => [],
             'http_base_url' => 'https://petstore.test',
         ]);
+
+        // Use in-memory SQLite for all tests so no file path is needed.
+        $app['config']->set('database.default', 'sqlite');
+        $app['config']->set('database.connections.sqlite', [
+            'driver'                  => 'sqlite',
+            'database'                => ':memory:',
+            'prefix'                  => '',
+            'foreign_key_constraints' => false,
+        ]);
     }
 }

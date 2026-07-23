@@ -13,13 +13,11 @@ use Throwable;
  * Provides the shared insertIgnore() primitive that both copying strategies
  * need, keeping duplicate-key handling in one place.
  */
-abstract class Copier
+class Copier
 {
     public function __construct(
         protected readonly string $sourceConnection,
     ) {}
-
-    abstract function run(): void;
 
     /**
      * Insert rows into the local database, silently ignoring duplicates.

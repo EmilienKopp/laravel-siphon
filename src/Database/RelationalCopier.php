@@ -159,7 +159,9 @@ class RelationalCopier extends Copier
 
     private function withSourceConnection(Model $model): Model
     {
-        return $model->newInstance([], true)->setConnection($this->sourceConnection);
+        // Clone preserves key + attributes so relationship constraints (e.g. WHERE user_id = ?)
+        // are built with the correct values.  newInstance([], true) would wipe them.
+        return (clone $model)->setConnection($this->sourceConnection);
     }
 
     /**
